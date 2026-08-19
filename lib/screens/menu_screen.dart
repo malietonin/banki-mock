@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import 'deposits_screen.dart';
 import 'pay_card_screen.dart';
+import 'analytics_screen.dart';
+import 'bill_split_screen.dart';
 
 class MenuScreen extends StatelessWidget {
   final ThemeMode themeMode;
@@ -83,6 +85,21 @@ class MenuScreen extends StatelessWidget {
             children: const [],
             isExpandable: false,
           ),
+          _simpleTile(context, Icons.pie_chart_outline, 'Analytics',
+              primary: primary,
+              primaryText: textPrimary,
+              secondaryText: textSecondary,
+              onTap: () {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const AnalyticsScreen()));
+              }),
+          _simpleTile(context, Icons.call_split, 'Split the bill',
+              primary: primary,
+              primaryText: textPrimary,
+              secondaryText: textSecondary,
+              onTap: () {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const BillSplitScreen()));
+              }),
+
           _categoryTile(
             context,
             icon: Icons.account_balance_wallet_outlined,
