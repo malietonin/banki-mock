@@ -314,9 +314,9 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Tax & Service %', style: TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: Text('Tax: ${taxPercent.toStringAsFixed(2)}%')),
-                Expanded(child: Text('Service: ${svcPercent.toStringAsFixed(2)}%')),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Text('Tax: ${taxPercent.toStringAsFixed(2)}%', style: TextStyle(color: textSecondary, fontSize: 13)),
+                Text('Service: ${svcPercent.toStringAsFixed(2)}%', style: TextStyle(color: textSecondary, fontSize: 13)),
               ]),
               const SizedBox(height: 12),
               Center(
@@ -402,20 +402,46 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
                 child: ExpansionTile(
                   key: ValueKey(id),
                   title: Row(children: [
-                    CircleAvatar(backgroundColor: AppColors.primaryDark, child: Text(p['name'][0].toUpperCase())),
-                    const SizedBox(width: 12),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(p['name'], style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700, fontSize: 13)),
-                          if (tipAmount > 0)
-                            Text('incl. EGP ${tipPerPerson.toStringAsFixed(2)} tip', style: TextStyle(color: textSecondary, fontSize: 10)),
-                        ],
+                      child: InkWell(
+                        onTap: () async {
+                          final nameCtrl = TextEditingController(text: p['name'].toString());
+                          final keep = await showDialog<bool?>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Edit name'),
+                              content: TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Name')),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+                              ],
+                            ),
+                          );
+                          if (keep == true && nameCtrl.text.trim().isNotEmpty) {
+                            setState(() {
+                              p['name'] = nameCtrl.text.trim();
+                            });
+                          }
+                        },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(p['name']?.toString() ?? '', style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700, fontSize: 12)),
+                            if (tipAmount > 0)
+                              Text('incl. EGP ${tipPerPerson.toStringAsFixed(2)} tip', style: TextStyle(color: textSecondary, fontSize: 10)),
+                          ],
+                        ),
                       ),
                     ),
-                    Text('EGP ${((p['total'] as double) + tipPerPerson).toStringAsFixed(2)}', style: TextStyle(fontFamily: 'monospace', color: textPrimary)),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 60, maxWidth: 110),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Text('EGP ${((p['total'] as double) + tipPerPerson).toStringAsFixed(2)}', style: TextStyle(fontFamily: 'monospace', color: textPrimary)),
+                      ),
+                    ),
                     const SizedBox(width: 8),
                     if (p['name'].toString().toLowerCase() != 'me') ...[
                       IconButton(icon: const Icon(Icons.qr_code, size: 20), onPressed: () => _showQrDialog(p)),
