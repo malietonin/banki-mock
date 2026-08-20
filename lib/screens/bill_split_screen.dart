@@ -22,7 +22,19 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
   String nameInput = '';
   double taxPercent = 10.0;
   double svcPercent = 5.0;
-  
+
+  // Tip: flat EGP amount, split evenly across all currently assigned people.
+  double tipAmount = 0.0;
+  final TextEditingController _tipCtrl = TextEditingController();
+
+  double get tipPerPerson => persons.isEmpty ? 0.0 : tipAmount / persons.length;
+
+  void _applyTip() {
+    setState(() {
+      tipAmount = double.tryParse(_tipCtrl.text) ?? 0.0;
+    });
+  }
+
   void _recalcItem(Map<String, dynamic> it) {
     final base = (it['basePrice'] as num).toDouble();
     final tax = double.parse((base * taxPercent / 100.0).toStringAsFixed(2));
@@ -72,13 +84,20 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
               const SizedBox(height: 8),
               Text('${selected.length} item(s) · EGP ${selectedTotal.toStringAsFixed(2)}'),
               const SizedBox(height: 12),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: AppColors.surfaceLight, foregroundColor: AppColors.textPrimary),
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const BeneficiaryUsersScreen()));
-                },
-                child: const Text('Banki user? Find beneficiary'),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.surfaceLight,
+                    foregroundColor: AppColors.textPrimary,
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  ),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const BeneficiaryUsersScreen()));
+                  },
+                  child: const Text('Banki user? Find beneficiary'),
+                ),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -88,10 +107,16 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
                 onSubmitted: (_) => _confirmAssign(ctx),
               ),
               const SizedBox(height: 12),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-                onPressed: () => _confirmAssign(ctx),
-                child: const Text('Confirm'),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  ),
+                  onPressed: () => _confirmAssign(ctx),
+                  child: const Text('Confirm'),
+                ),
               )
             ]),
           ),
@@ -164,6 +189,110 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
     );
   }
 
+  Future<void> _showAddItemSheet() async {
+    final nameCtrl = TextEditingController();
+    final baseCtrl = TextEditingController();
+    final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (ctx) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: Container(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Add item', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          TextField(controller: nameCtrl, decoration: const InputDecoration(hintText: 'Item name')),
+          TextField(controller: baseCtrl, keyboardType: TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(hintText: 'Base price')),
+          const SizedBox(height: 12),
+          Row(children: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), const SizedBox(width: 8), ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add'))])
+        ])),
+      );
+    });
+    if (ok == true) {
+      final base = double.tryParse(baseCtrl.text) ?? 0.0;
+      final tax = double.parse((base * taxPercent / 100.0).toStringAsFixed(2));
+      final svc = double.parse((base * svcPercent / 100.0).toStringAsFixed(2));
+      final total = double.parse((base + tax + svc).toStringAsFixed(2));
+      setState(() {
+        items.add({'id': DateTime.now().millisecondsSinceEpoch.toString(), 'name': nameCtrl.text.isEmpty ? 'Item' : nameCtrl.text, 'basePrice': base, 'tax': tax, 'service': svc, 'total': total});
+      });
+    }
+  }
+
+  Future<void> _showAssignFromUnassignedSheet(Map<String, dynamic> p) async {
+    if (items.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No unassigned items left')));
+      return;
+    }
+    final Set<String> pick = {};
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return StatefulBuilder(builder: (ctx, setSheetState) {
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text('Add items for ${p['name']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                ...items.map((it) {
+                  final sel = pick.contains(it['id']);
+                  return CheckboxListTile(
+                    value: sel,
+                    title: Text(it['name']),
+                    subtitle: Text('EGP ${it['total'].toStringAsFixed(2)}'),
+                    onChanged: (v) => setSheetState(() {
+                      if (v == true) pick.add(it['id']); else pick.remove(it['id']);
+                    }),
+                  );
+                }),
+                const SizedBox(height: 12),
+                Row(children: [
+                  TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+                    onPressed: () {
+                      final toMove = items.where((it) => pick.contains(it['id'])).toList();
+                      final moveTotal = toMove.fold(0.0, (s, it) => s + (it['total'] as double));
+                      setState(() {
+                        p['items'].addAll(toMove);
+                        p['total'] = (p['total'] as double) + moveTotal;
+                        items.removeWhere((it) => pick.contains(it['id']));
+                      });
+                      Navigator.pop(ctx);
+                    },
+                    child: const Text('Add'),
+                  ),
+                ])
+              ]),
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  Future<void> _confirmDeleteItem(Map<String, dynamic> it) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete item?'),
+        content: Text('Remove "${it['name']}" from the bill? This can\'t be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      setState(() {
+        items.removeWhere((x) => x['id'] == it['id']);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isLight = Theme.of(context).brightness == Brightness.light;
@@ -176,7 +305,7 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
       backgroundColor: background,
       appBar: AppBar(title: const Text('Split the bill'), backgroundColor: AppColors.primary),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        // Settings + Add item
+        // Settings (Edit % only, centered)
         Card(
           color: surface,
           margin: const EdgeInsets.only(bottom: 12),
@@ -189,10 +318,13 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
                 Expanded(child: Text('Tax: ${taxPercent.toStringAsFixed(2)}%')),
                 Expanded(child: Text('Service: ${svcPercent.toStringAsFixed(2)}%')),
               ]),
-              const SizedBox(height: 8),
-              Row(children: [
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+              const SizedBox(height: 12),
+              Center(
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+                  ),
                   onPressed: () async {
                     final taxCtrl = TextEditingController(text: taxPercent.toStringAsFixed(2));
                     final svcCtrl = TextEditingController(text: svcPercent.toStringAsFixed(2));
@@ -217,37 +349,44 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
                   },
                   child: const Text('Edit %'),
                 ),
-                const SizedBox(width: 12),
+              ),
+            ]),
+          ),
+        ),
+
+        // Add tip card
+        Card(
+          color: surface,
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Add tip', style: TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _tipCtrl,
+                    keyboardType: TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Tip amount (EGP)', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.surfaceLight, foregroundColor: AppColors.textPrimary),
-                  onPressed: () async {
-                    final nameCtrl = TextEditingController();
-                    final baseCtrl = TextEditingController();
-                    final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (ctx) {
-                      return Padding(
-                        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-                        child: Container(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          const Text('Add item', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                          TextField(controller: nameCtrl, decoration: const InputDecoration(hintText: 'Item name')),
-                          TextField(controller: baseCtrl, keyboardType: TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(hintText: 'Base price')),
-                          const SizedBox(height: 12),
-                          Row(children: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), const SizedBox(width: 8), ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add'))])
-                        ])),
-                      );
-                    });
-                    if (ok == true) {
-                      final base = double.tryParse(baseCtrl.text) ?? 0.0;
-                      final tax = double.parse((base * taxPercent / 100.0).toStringAsFixed(2));
-                      final svc = double.parse((base * svcPercent / 100.0).toStringAsFixed(2));
-                      final total = double.parse((base + tax + svc).toStringAsFixed(2));
-                      setState(() {
-                        items.add({'id': DateTime.now().millisecondsSinceEpoch.toString(), 'name': nameCtrl.text.isEmpty ? 'Item' : nameCtrl.text, 'basePrice': base, 'tax': tax, 'service': svc, 'total': total});
-                      });
-                    }
-                  },
-                  child: const Text('Add item'),
-                )
-              ])
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16)),
+                  onPressed: _applyTip,
+                  child: const Text('Apply'),
+                ),
+              ]),
+              if (tipAmount > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  persons.isEmpty
+                      ? 'EGP ${tipAmount.toStringAsFixed(2)} tip — assign someone first to split it'
+                      : 'EGP ${tipPerPerson.toStringAsFixed(2)} added to each of ${persons.length} ${persons.length == 1 ? 'person' : 'people'}',
+                  style: TextStyle(color: textSecondary, fontSize: 12),
+                ),
+              ],
             ]),
           ),
         ),
@@ -265,8 +404,18 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
                   title: Row(children: [
                     CircleAvatar(backgroundColor: AppColors.primaryDark, child: Text(p['name'][0].toUpperCase())),
                     const SizedBox(width: 12),
-                    Expanded(child: Text(p['name'], style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700))),
-                    Text('EGP ${p['total'].toStringAsFixed(2)}', style: TextStyle(fontFamily: 'monospace', color: textPrimary)),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(p['name'], style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700, fontSize: 13)),
+                          if (tipAmount > 0)
+                            Text('incl. EGP ${tipPerPerson.toStringAsFixed(2)} tip', style: TextStyle(color: textSecondary, fontSize: 10)),
+                        ],
+                      ),
+                    ),
+                    Text('EGP ${((p['total'] as double) + tipPerPerson).toStringAsFixed(2)}', style: TextStyle(fontFamily: 'monospace', color: textPrimary)),
                     const SizedBox(width: 8),
                     if (p['name'].toString().toLowerCase() != 'me') ...[
                       IconButton(icon: const Icon(Icons.qr_code, size: 20), onPressed: () => _showQrDialog(p)),
@@ -275,6 +424,11 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
                         Clipboard.setData(ClipboardData(text: link));
                         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied to clipboard')));
                       }),
+                      IconButton(
+                        icon: const Icon(Icons.add_circle_outline, size: 22),
+                        tooltip: 'Add items for ${p['name']}',
+                        onPressed: () => _showAssignFromUnassignedSheet(p),
+                      ),
                     ],
                   ]),
                   children: [
@@ -330,17 +484,6 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
                             ),
                           ]),
                         ))),
-                    if (p['name'].toString().toLowerCase() != 'me')
-                      Container(
-                        color: AppColors.surfaceLight,
-                        padding: const EdgeInsets.all(12),
-                        child: Row(children: [
-                          GestureDetector(onTap: () => _showQrDialog(p), child: Image.network(qrForPerson(p), width: 76, height: 76, fit: BoxFit.cover)),
-                          const SizedBox(width: 12),
-                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${p['name']} scans to pay', style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700)), Text('EGP ${p['total'].toStringAsFixed(2)}', style: TextStyle(color: AppColors.primary)),])),
-                          IconButton(onPressed: () => _showQrDialog(p), icon: const Icon(Icons.open_in_full)),
-                        ]),
-                      ),
                   ],
                 ),
               );
@@ -397,6 +540,12 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
                               });
                             }
                           },
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                          tooltip: 'Delete item',
+                          onPressed: () => _confirmDeleteItem(it),
                         )
                       ])
                     ]),
@@ -405,9 +554,36 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
               }).toList(),
             ),
           ),
+          const SizedBox(height: 12),
+          Center(
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.surfaceLight,
+                foregroundColor: AppColors.textPrimary,
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              ),
+              onPressed: _showAddItemSheet,
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Add item'),
+            ),
+          ),
+        ] else ...[
+          Center(
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.surfaceLight,
+                foregroundColor: AppColors.textPrimary,
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              ),
+              onPressed: _showAddItemSheet,
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Add item'),
+            ),
+          ),
         ],
 
-        if (items.isEmpty && persons.isNotEmpty)
+        if (items.isEmpty && persons.isNotEmpty) ...[
+          const SizedBox(height: 12),
           Card(
             color: surface,
             child: Padding(
@@ -417,10 +593,11 @@ class _BillSplitScreenState extends State<BillSplitScreen> {
                 const SizedBox(height: 8),
                 Text('All items assigned!', style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700, fontSize: 16)),
                 const SizedBox(height: 6),
-                Text('Everyone knows what they owe — tap a name to show their QR.', style: TextStyle(color: textSecondary)),
+                Text('Everyone knows what they owe. Use the + on a name above if you forgot an item.', style: TextStyle(color: textSecondary)),
               ]),
             ),
           ),
+        ],
       ]),
       bottomNavigationBar: selected.isNotEmpty
           ? Padding(

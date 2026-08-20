@@ -48,54 +48,29 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     {"name": "New Laptop", "current": 8400, "target": 22000},
   ];
 
-  void _showAddBudgetSheet() {
-    final _limitCtrl = TextEditingController();
-    String selected = _categories.first['name'] as String;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-          child: Container(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('Add budget', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  value: selected,
-                  items: _categories.map((c) => DropdownMenuItem<String>(value: c['name'] as String, child: Text(c['name'] as String))).toList(),
-                  onChanged: (v) => selected = v ?? selected,
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _limitCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Limit (EGP)'),
-                ),
-                const SizedBox(height: 12),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-                  onPressed: () {
-                    final lim = int.tryParse(_limitCtrl.text) ?? 0;
-                    if (lim > 0) {
-                      setState(() => _budgets.add({"name": selected, "limit": lim, "spent": 0}));
-                      Navigator.pop(ctx);
-                    }
-                  },
-                  child: const Text('Create budget'),
-                )
-              ],
-            ),
-          ),
-        );
-      },
-    );
+  // Inline add-budget form state
+  bool _showAddBudgetForm = false;
+  final TextEditingController _limitCtrl = TextEditingController();
+  String _selectedBudgetCategory = '';
+
+  void _toggleAddBudgetForm() {
+    setState(() {
+      _showAddBudgetForm = !_showAddBudgetForm;
+      if (_showAddBudgetForm) {
+        _selectedBudgetCategory = _categories.first['name'] as String;
+        _limitCtrl.clear();
+      }
+    });
+  }
+
+  void _createBudget() {
+    final lim = int.tryParse(_limitCtrl.text) ?? 0;
+    if (lim > 0 && _selectedBudgetCategory.isNotEmpty) {
+      setState(() {
+        _budgets.add({"name": _selectedBudgetCategory, "limit": lim, "spent": 0});
+        _showAddBudgetForm = false;
+      });
+    }
   }
 
   void _showAddGoalSheet() {
@@ -175,15 +150,99 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ),
           ),
           const SizedBox(height: 16),
+
+          // Chart area: donut / bar - swipe horizontally to change (now ABOVE budgets)
+          GestureDetector(
+            onHorizontalDragEnd: (d) {
+              setState(() {
+                _chartView = _chartView == 'donut' ? 'bar' : 'donut';
+              });
+            },
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(12)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Spend by category', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: textPrimary)),
+                  const SizedBox(height: 12),
+                  _chartView == 'donut' ? _buildPieChart(surface, textPrimary, textSecondary) : _buildBarChart(surface, textPrimary, textSecondary),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            _chartViewDot('donut'),
+            const SizedBox(width: 6),
+            _chartViewDot('bar'),
+          ]),
+          Center(child: Text('Swipe to switch chart', style: TextStyle(color: textSecondary, fontSize: 11))),
+          const SizedBox(height: 16),
+
+          // Monthly budgets heading + inline "+ Add budget"
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              ElevatedButton(onPressed: _showAddBudgetSheet, style: ElevatedButton.styleFrom(backgroundColor: primary), child: const Text('+ Add budget')),
+              Text('Monthly budgets', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: textPrimary)),
+              TextButton.icon(
+                onPressed: _toggleAddBudgetForm,
+                icon: Icon(_showAddBudgetForm ? Icons.close : Icons.add, size: 16, color: AppColors.primary),
+                label: Text(_showAddBudgetForm ? 'Cancel' : 'Add budget', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w700)),
+              ),
             ],
           ),
-          const SizedBox(height: 12),
-          // Budgets list (demo data)
-          Text('Monthly budgets', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: textPrimary)),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
+
+          // Inline add-budget form (expands under the heading, no bottom sheet)
+          if (_showAddBudgetForm)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(12)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _selectedBudgetCategory.isEmpty ? _categories.first['name'] as String : _selectedBudgetCategory,
+                        decoration: const InputDecoration(border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+                        items: _categories.map((c) => DropdownMenuItem<String>(value: c['name'] as String, child: Text(c['name'] as String))).toList(),
+                        onChanged: (v) => setState(() => _selectedBudgetCategory = v ?? _selectedBudgetCategory),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _limitCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Limit EGP', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, padding: const EdgeInsets.symmetric(vertical: 14)),
+                        onPressed: _createBudget,
+                        child: const Text('Create budget'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+                        onPressed: _toggleAddBudgetForm,
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                  ]),
+                ],
+              ),
+            ),
+
           Column(
             children: _budgets.map((b) {
               final pct = b['spent'] / (b['limit'] as num);
@@ -218,28 +277,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           ),
 
           const SizedBox(height: 6),
-          // Chart area: donut / bar - swipe horizontally to change
-          const SizedBox(height: 12),
-          GestureDetector(
-            onHorizontalDragEnd: (d) {
-              setState(() {
-                // simple toggle
-                _chartView = _chartView == 'donut' ? 'bar' : 'donut';
-              });
-            },
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(12)),
-              child: _chartView == 'donut' ? _buildPieChart(surface, textPrimary, textSecondary) : _buildBarChart(surface, textPrimary, textSecondary),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            _chartViewDot('donut'),
-            const SizedBox(width: 6),
-            _chartViewDot('bar'),
-          ]),
-          const SizedBox(height: 6),
           // Merchants / Transactions toggle
           Row(children: [
             Expanded(
@@ -268,6 +305,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(12)),
               child: Column(
                 children: _merchants.map((m) => ListTile(
+                      leading: CircleAvatar(backgroundColor: AppColors.surfaceLight, child: Text(m['name'][0])),
                       title: Text(m['name'], style: TextStyle(fontWeight: FontWeight.w700, color: textPrimary)),
                       subtitle: Text('${m['cat']} · ${m['visits']} visits', style: TextStyle(color: textSecondary)),
                       trailing: Text(m['amount'].toString(), style: TextStyle(fontFamily: 'monospace', color: textPrimary)),
@@ -282,7 +320,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       leading: CircleAvatar(backgroundColor: AppColors.surfaceLight, child: Text(tx['m'][0])),
                       title: Text(tx['m'], style: TextStyle(fontWeight: FontWeight.w700, color: textPrimary)),
                       subtitle: Text('${tx['c']} · ${tx['t']}', style: TextStyle(color: textSecondary)),
-                      trailing: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Text((tx['a'] as num) > 0 ? '+${tx['a']}' : tx['a'].toString(), style: TextStyle(color: (tx['a'] as num) > 0 ? AppColors.primary : textPrimary)), const SizedBox(height: 4), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: AppColors.surfaceLight, borderRadius: BorderRadius.circular(99)), child: Text('+${tx['pts']} pts', style: TextStyle(color: AppColors.primary)))]),
+                      trailing: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Text((tx['a'] as num) > 0 ? '+${tx['a']}' : tx['a'].toString(), style: TextStyle(color: (tx['a'] as num) > 0 ? AppColors.primary : Colors.red)), const SizedBox(height: 4), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: AppColors.surfaceLight, borderRadius: BorderRadius.circular(99)), child: Text('+${tx['pts']} pts', style: TextStyle(color: AppColors.primary)))]),
                     )).toList(),
               ),
             ),
@@ -322,7 +360,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
-  String _chartView = 'donut';
+  String _chartView = 'bar';
 
   Widget _chartViewDot(String v) => Container(width: 8, height: 8, decoration: BoxDecoration(color: _chartView == v ? AppColors.primary : AppColors.divider, borderRadius: BorderRadius.circular(99)));
 
@@ -366,22 +404,47 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     ]);
   }
 
+  // Horizontal bar list to match the reference design: label on the left,
+  // a rounded colored bar extending right, sized proportionally to the max value.
   Widget _buildBarChart(Color surface, Color textPrimary, Color textSecondary) {
-    return SizedBox(
-      height: 190,
-      child: BarChart(
-        BarChartData(
-          alignment: BarChartAlignment.spaceBetween,
-          barGroups: _categories.asMap().entries.map((e) {
-            final idx = e.key;
-            final c = e.value;
-            return BarChartGroupData(x: idx, barsSpace: 6, barRods: [BarChartRodData(toY: (c['value'] as num).toDouble(), color: Color(int.parse(_pieColor(idx)),), width: 12)]);
-          }).toList(),
-          titlesData: FlTitlesData(show: false),
-          gridData: FlGridData(show: false),
-          borderData: FlBorderData(show: false),
-        ),
-      ),
+    final maxVal = _categories.fold<double>(0, (m, c) => (c['value'] as num).toDouble() > m ? (c['value'] as num).toDouble() : m);
+    return Column(
+      children: _categories.asMap().entries.map((e) {
+        final idx = e.key;
+        final c = e.value;
+        final value = (c['value'] as num).toDouble();
+        final fraction = maxVal == 0 ? 0.0 : (value / maxVal);
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 72,
+                child: Text(c['name'], style: TextStyle(color: AppColors.primary, fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
+              Expanded(
+                child: LayoutBuilder(builder: (ctx, constraints) {
+                  final barWidth = constraints.maxWidth * fraction;
+                  return SizedBox(
+                    height: 22,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        width: barWidth.clamp(8.0, constraints.maxWidth),
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: Color(int.parse(_pieColor(idx))),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
     );
   }
 }

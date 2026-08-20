@@ -85,20 +85,38 @@ class MenuScreen extends StatelessWidget {
             children: const [],
             isExpandable: false,
           ),
-          _simpleTile(context, Icons.pie_chart_outline, 'Analytics',
-              primary: primary,
-              primaryText: textPrimary,
-              secondaryText: textSecondary,
-              onTap: () {
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const AnalyticsScreen()));
-              }),
-          _simpleTile(context, Icons.call_split, 'Split the bill',
-              primary: primary,
-              primaryText: textPrimary,
-              secondaryText: textSecondary,
-              onTap: () {
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const BillSplitScreen()));
-              }),
+          _categoryTile(
+            context,
+            icon: Icons.pie_chart_outline,
+            title: 'Analytics',
+            subtitle: 'Spending breakdown, budgets, savings goals',
+            primary: primary,
+            textPrimary: textPrimary,
+            textSecondary: textSecondary,
+            surface: surface,
+            divider: divider,
+            children: const [],
+            isExpandable: false,
+            onTap: () {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const AnalyticsScreen()));
+            },
+          ),
+          _categoryTile(
+            context,
+            icon: Icons.call_split,
+            title: 'Split the bill',
+            subtitle: 'Divide a bill between friends',
+            primary: primary,
+            textPrimary: textPrimary,
+            textSecondary: textSecondary,
+            surface: surface,
+            divider: divider,
+            children: const [],
+            isExpandable: false,
+            onTap: () {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const BillSplitScreen()));
+            },
+          ),
 
           _categoryTile(
             context,
@@ -240,6 +258,7 @@ class MenuScreen extends StatelessWidget {
     required Color divider,
     bool isExpandable = true,
     void Function(String label)? onChildTap,
+    VoidCallback? onTap,
   }) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -279,7 +298,7 @@ class MenuScreen extends StatelessWidget {
                 trailing: Icon(Icons.chevron_right, color: textSecondary),
                 contentPadding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                onTap: () {},
+                onTap: onTap ?? () {},
               ),
       ),
     );

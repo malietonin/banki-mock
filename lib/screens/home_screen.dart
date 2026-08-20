@@ -90,7 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(width: 10),
               Text(
-                'Hello, Malak',
+                'Hello, Hannah',
                 style: TextStyle(
                   color: textPrimary,
                   fontWeight: FontWeight.w600,
